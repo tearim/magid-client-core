@@ -23,6 +23,10 @@ if (client.can('reload-xml')) await client.resetStory();
 - **One command at a time:** commands are queued; each resolves when it has finished.
 - **Server capabilities:** `can(command)` follows the server's `allowed-commands`; disallowed commands are refused
   without a request.
+- **The caller's access:** `state.accessLevel` (`anon`, `user`, `moderator`, `admin`) and `state.allowedCategories`
+  come with the session start and every story choice; `mayUse(category)` (e.g. `'save'`) tells a UI whether to show a
+  control. Until a server announces them (servers before 2026-11-30 don't), everything is allowed; the server still
+  refuses what its policy doesn't.
 - **Display text** may carry HTML the server allows. `prepareDisplayText` returns a sanitized tree (never use
   `innerHTML`) and the visible text for typewriter effects.
 - `fetch` and storage are injectable (`MagidClientOptions`); by default the session lives in memory.
@@ -61,6 +65,9 @@ never insert it as HTML. The pieces (`StreamTracker`, `StreamConnection`,
 
 ## Changes
 
+- **0.9.2**: the caller's access: `state.accessLevel`, `state.allowedCategories` and `mayUse(category)`, from the
+  session start's and the `set-xml` answer's `access-level` and `allowed-categories` (an `access` element in
+  `parseResponse`; types `AccessResponse`, `AccessLevelName`, `CommandCategoryName`). Ending the session forgets them.
 - **0.9.1**: stream phases: `StreamState.phase` (`warming-up`, `receiving`, `finished`; a snapshot marked
   `warm-up` holds a tag's warm-up message); `streamClassName(state)`, the classes a renderer puts on a stream's
   element (`magid-stream-open` is gone: `-warming-up` and `-receiving` replace it).

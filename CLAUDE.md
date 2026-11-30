@@ -155,6 +155,10 @@ signals); `subscribe` and `on('notice' | 'viewport')` observe it. Renderers neve
     server actions in `SERVER_ACTIONS` are gated; story replies (`send`) are never checked. Not announced yet = everything allowed.
     The operator's `disabledCommands` (`'reload-xml'` or `'xml:reload-xml'`) always win.
   - `allowed-tags` / `allowed-tag-attributes` (comma-separated) → `state.htmlPolicy`; see "HTML in display text".
+- **The caller's access** (server: USERS-AND-ACCESS-PLAN step 9): `access-level` and `allowed-categories` next to
+  `session-id` on the session start and next to `status` in the `set-xml` answer, parsed as an `access` element (never
+  rendered) → `state.accessLevel`, `state.allowedCategories`. `mayUse(category)` tells the UI whether to show a
+  control; not announced yet (older servers) = everything allowed. Cleared with the session (`clearSession`).
 
 ### Streamed texts (`streams.ts`)
 

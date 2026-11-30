@@ -43,6 +43,10 @@ export interface MagidClientState {
   // HTML allowed in display text (null until `allowed-tags` is announced: plain text; see html.ts).
   allowedCommands: string[] | null;
   htmlPolicy: HtmlPolicy | null;
+  // The caller's access, from the session start and the set-xml answer (null until announced, and on a server that
+  // doesn't announce it: see mayUse). The categories hold for the session's current story.
+  accessLevel: string | null;
+  allowedCategories: string[] | null;
   // Streamed texts (options.streams): the session's stream token, and what each stream has so far. A renderer shows
   // an entry's text through fillStreams(text), which puts each stream's text in place of its placeholder.
   streamToken: string | null;
@@ -191,6 +195,8 @@ export class MagidClient {
       stylesheets: [],
       allowedCommands: null,
       htmlPolicy: null,
+      accessLevel: null,
+      allowedCategories: null,
       streamToken: this.storage.get(STORAGE_KEYS.STREAM_TOKEN) || null,
       streams: {},
     };
@@ -232,6 +238,13 @@ export class MagidClient {
   // disabledCommands always win. Disabled actions are refused locally. Story replies (send) are never checked.
   can(command: string): boolean {
     return isCommandAllowed(command, this.state.allowedCommands, this.disabledCommands);
+  }
+
+  // Whether the caller may use a command category (e.g. 'save' for a save button), as the server announced for the
+  // session's story. Everything until the server has announced its categories (a server before 2026-11-30 never
+  // does): the server still refuses what its policy doesn't allow. The UI decides which category a control needs.
+  mayUse(category: string): boolean {
+    return this.state.allowedCategories === null || this.state.allowedCategories.includes(category);
   }
 
   // ---- commands --------------------------------------------------------------------------------------------------
@@ -336,7 +349,13 @@ export class MagidClient {
     // the same response are loaded.
     for (const el of parsed) {
       this.applySession(el);
-      if (el.type === 'responses') el.elements.forEach((child) => this.applySession(child));
+      this.applyAccess(el);
+      if (el.type === 'responses') {
+        el.elements.forEach((child) => {
+          this.applySession(child);
+          this.applyAccess(child);
+        });
+      }
     }
 
     let sawMenu = false;
@@ -345,7 +364,7 @@ export class MagidClient {
         this.applyConfig(el.data.config);
         return null;
       }
-      if (el.type === 'session' || el.type === 'detached') return null;
+      if (el.type === 'session' || el.type === 'access' || el.type === 'detached') return null;
       if (el.type === 'menu') {
         sawMenu = true;
         const name = el.data['menu-name'] ?? el.data.menu;
@@ -609,6 +628,16 @@ export class MagidClient {
     this.ensureStreams();
   }
 
+  // The caller's access: the session start announces it, and every set-xml answer again for the new story.
+  private applyAccess(el: ParsedElement): void {
+    if (el.type !== 'access') return;
+    const categories = el.data['allowed-categories'];
+    this.set({
+      accessLevel: el.data['access-level'],
+      allowedCategories: Array.isArray(categories) ? [...categories] : null,
+    });
+  }
+
   private applyConfig(data: ConfigData): void {
     // A client-type specific list (css-files-react, css-files-browser, …) replaces the generic one.
     const cssFiles = data[`css-files-${this.clientType}`] ?? data['css-files'];
@@ -644,6 +673,7 @@ export class MagidClient {
     this.closeStreams();
     this.tracker.clear();
     this.snapshotsAsked.clear();
-    this.set({ sessionId: null, fileRequestToken: null, streamToken: null, streams: {} });
+    // the next session announces its own access
+    this.set({ sessionId: null, fileRequestToken: null, streamToken: null, streams: {}, accessLevel: null, allowedCategories: null });
   }
 }

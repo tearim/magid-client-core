@@ -33,6 +33,16 @@ describe('parseResponse', () => {
     expect(result).toEqual([{ type: 'narration', data: { text: 'Look.', narration: 'Look.', image: `${BASE}/a.png` } }]);
   });
 
+  it('parses the session start with the access of its caller as a session and an access element', () => {
+    const parsed = parseResponse({ 'session-id': 's', 'file-request-token': 't', 'access-level': 'user', 'allowed-categories': ['play'] }, BASE);
+    expect(parsed.map((el) => el.type)).toEqual(['session', 'access']);
+  });
+
+  it('parses the set-xml answer (a status with the access of its caller) as an access element', () => {
+    const parsed = parseResponse({ status: 'The server was reloaded.', 'access-level': 'anon', 'allowed-categories': [] }, BASE);
+    expect(parsed).toEqual([{ type: 'access', data: { status: 'The server was reloaded.', 'access-level': 'anon', 'allowed-categories': [] } }]);
+  });
+
   it('parses a menu response via "menu" trigger key', () => {
     const input = {
       menu: 'start',

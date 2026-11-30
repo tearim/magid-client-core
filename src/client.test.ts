@@ -148,6 +148,76 @@ describe('MagidClient: session', () => {
   });
 });
 
+describe('MagidClient: access', () => {
+  const access = { 'access-level': 'user', 'allowed-categories': ['start-session', 'play', 'choose-story', 'save'] };
+
+  it('takes the access level and the allowed categories from the session start', async () => {
+    const { fetch } = fakeServer({ responses: [{ ...session, ...access }, menu('inn')] });
+    const { c } = client(fetch);
+    await c.send('');
+    expect(c.getState().accessLevel).toBe('user');
+    expect(c.getState().allowedCategories).toEqual(['start-session', 'play', 'choose-story', 'save']);
+  });
+
+  it('mayUse answers from the announced categories', async () => {
+    const { fetch } = fakeServer({ responses: [{ ...session, ...access }, menu('inn')] });
+    const { c } = client(fetch);
+    await c.send('');
+    expect(c.mayUse('save')).toBe(true);
+    expect(c.mayUse('restore')).toBe(false);
+  });
+
+  it('an anonymous caller gets its level too', async () => {
+    const { fetch } = fakeServer({ responses: [{ ...session, 'access-level': 'anon', 'allowed-categories': ['play'] }, menu('inn')] });
+    const { c } = client(fetch);
+    await c.send('');
+    expect(c.getState().accessLevel).toBe('anon');
+    expect(c.mayUse('save')).toBe(false);
+  });
+
+  it('mayUse allows everything while the server has announced nothing (a server before 2026-11-30)', async () => {
+    const { fetch } = fakeServer({ responses: [session, menu('inn')] });
+    const { c } = client(fetch);
+    await c.send('');
+    expect(c.getState().accessLevel).toBeNull();
+    expect(c.getState().allowedCategories).toBeNull();
+    expect(c.mayUse('save')).toBe(true);
+  });
+
+  it('selectStory takes the categories the set-xml answer announces for the new story', async () => {
+    const { fetch } = fakeServer(
+      { responses: [{ ...session, ...access }, menu('inn')] },
+      { status: 'The server was reloaded.', 'access-level': 'user', 'allowed-categories': ['play'] },
+    );
+    const { c } = client(fetch);
+    await c.send('');
+
+    expect(await c.selectStory('oasis.xml')).toBe(true);
+
+    expect(c.getState().allowedCategories).toEqual(['play']);
+    expect(c.mayUse('save')).toBe(false);
+  });
+
+  it('the access is not rendered', async () => {
+    const { fetch } = fakeServer({ responses: [{ ...session, ...access }, menu('inn')] });
+    const { c } = client(fetch);
+    await c.send('');
+    expect(c.getState().elements.some((el) => el.type === 'access')).toBe(false);
+  });
+
+  it('ending the session forgets the access', async () => {
+    const { fetch } = fakeServer({ responses: [{ ...session, ...access }, menu('inn')] }, {});
+    const { c } = client(fetch);
+    await c.send('');
+
+    await c.endSession();
+
+    expect(c.getState().accessLevel).toBeNull();
+    expect(c.getState().allowedCategories).toBeNull();
+    expect(c.mayUse('save')).toBe(true);
+  });
+});
+
 describe('MagidClient: requests', () => {
   it('sends session, freshness key, current scene and user inputs with the next command', async () => {
     const { fetch, requests } = fakeServer(

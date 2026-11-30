@@ -133,6 +133,22 @@ export interface ServerErrorPayload {
   'current-scene'?: string;
 }
 
+// The caller's access, as the server announces it on the session start and in the set-xml answer (Magid server,
+// USERS-AND-ACCESS-PLAN step 9). Names are lower case with hyphens. The categories are those the server's policy
+// allows the caller for the session's story; `develop` only on a dev server. Servers before 2026-11-30 send neither.
+export type AccessLevelName = 'anon' | 'user' | 'moderator' | 'admin';
+export type CommandCategoryName =
+  | 'start-session' | 'play' | 'choose-story' | 'restart' | 'save' | 'restore'
+  | 'info' | 'monitor' | 'moderate' | 'administer' | 'develop';
+
+export interface AccessResponse {
+  // A level the client doesn't know (a newer server's) is kept as it is.
+  'access-level': AccessLevelName | (string & {});
+  'allowed-categories'?: (CommandCategoryName | (string & {}))[];
+  // The set-xml answer's status ("The server was reloaded."); absent on the session start.
+  status?: string;
+}
+
 export interface SessionResponse {
   'session-id': string;
   'file-request-token': string;
@@ -144,6 +160,9 @@ export interface SessionResponse {
   'server-version'?: string;
   'server-description'?: string;
   'server-icon'?: string;
+  // The caller's access (see AccessResponse); servers before 2026-11-30 don't send it.
+  'access-level'?: AccessResponse['access-level'];
+  'allowed-categories'?: AccessResponse['allowed-categories'];
 }
 
 export interface ServerStatsHeader {

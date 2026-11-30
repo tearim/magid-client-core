@@ -6,6 +6,7 @@ import type {
   ConfigResponse,
   VisualResponse,
   SessionResponse,
+  AccessResponse,
   DetachedElementResponse,
   ImageResponse,
 } from './protocol.ts';
@@ -17,6 +18,7 @@ export type ParsedElement =
   | { type: 'config'; data: ConfigResponse }
   | { type: 'visual'; data: VisualResponse }
   | { type: 'session'; data: SessionResponse }
+  | { type: 'access'; data: AccessResponse }
   | { type: 'detached'; data: DetachedElementResponse }
   | { type: 'image'; data: ImageResponse }
   | { type: 'responses'; elements: ParsedElement[] };
@@ -56,6 +58,8 @@ const ELEMENT_PARSERS: Record<string, ElementParser> = {
   'menu-options':  (obj) => ({ type: 'menu',      data: obj as unknown as MenuResponse }),
   // Session credentials sent on the initial empty command
   'session-id':    (obj) => ({ type: 'session',   data: obj as unknown as SessionResponse }),
+  // The caller's access: next to session-id on the session start, next to status in the set-xml answer
+  'access-level':  (obj) => ({ type: 'access',    data: obj as unknown as AccessResponse }),
   // Detached element: spliced into the accompanying menu's description client-side
   // (see magidStore's loadResponse pre-pass), never rendered as a standalone element.
   detached:        (obj) => ({ type: 'detached',  data: obj as unknown as DetachedElementResponse }),
