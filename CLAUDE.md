@@ -147,8 +147,9 @@ signals); `subscribe` and `on('notice' | 'viewport')` observe it. Renderers neve
   `status: 'error'` payload the client tells apart a stale session (dropped, a fresh one opened, the action not
   retried), a blocking `E01*` error (`connectivityBlockedError`), a scene mismatch (action dismissed, current menu
   re-fetched, `notice`) and a freshness-key mismatch (same request, `story-reply` and `reply` included, retried once with the corrected key).
-- **Story loading** (`selectStory` = `set-xml`, `resetStory` = `reload-xml`) first drops stylesheets, vars, scene and
-  inputs. Commands run **one at a time** (queue).
+- **Story loading** (`selectStory` = `set-xml`, `resetStory` = `reload-xml`) first drops elements, stylesheets, vars,
+  scene and inputs. Any other command keeps `elements` (the last scene) until its answer replaces them, so a renderer
+  never shows a blank pane between scenes; `isLoading` marks the wait. Commands run **one at a time** (queue).
 - **Server settings in config** (not story vars; kept across story loads; cleared on session end / server change):
   - `allowed-commands` (`group:action,action;group:action`, parsed by `capabilities.ts`) → `state.allowedCommands`.
     `can(command)` tells the UI what to offer, and the client refuses disallowed commands locally (no request). Only the

@@ -498,11 +498,18 @@ export class MagidClient {
       return false;
     }
 
-    this.set({ isLoading: true, error: null, elements: [] });
-
+    // The last scene stays in `elements` while the request runs, so that the renderer never shows an empty pane
+    // between two scenes (a visible blink): the answer replaces it in one state change. Renderers mark it busy while
+    // `isLoading` (no second click on its buttons).
     if (action !== null && STORY_LOADING_COMMANDS.includes(action)) {
-      // A new story is loaded: its config (incl. freshness-key) arrives with the response.
-      this.set({ stylesheets: [], currentScene: '', menuClass: '', envVars: {}, userInputs: {} });
+      // A new story is loaded: its config (incl. freshness-key) arrives with the response. The old story's scene goes
+      // now, with its stylesheets.
+      this.set({
+        isLoading: true, error: null,
+        elements: [], stylesheets: [], currentScene: '', menuClass: '', envVars: {}, userInputs: {},
+      });
+    } else {
+      this.set({ isLoading: true, error: null });
     }
 
     const extra: Record<string, string> = this.userInputExtra();

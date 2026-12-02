@@ -121,6 +121,23 @@ describe('MagidClient: responses', () => {
     await c.send('');
     expect(c.getState().error).toBe('Server returned unexpected data');
   });
+
+  it('keeps the last scene while a reply runs and replaces it with the answer in one change', async () => {
+    const { fetch } = fakeServer({ responses: [session, menu('inn')] }, menu('cellar'));
+    const { c } = client(fetch);
+    await c.send('');
+    const before = c.getState().elements;
+    const seen: { loading: boolean; elements: unknown }[] = [];
+    c.subscribe((st) => seen.push({ loading: st.isLoading, elements: st.elements }));
+
+    await c.send('down');
+
+    expect(seen.some((st) => st.loading), 'precondition: the reply was observed while loading').toBe(true);
+    const after = c.getState().elements;
+    expect(after).not.toBe(before);
+    expect(seen.every((st) => st.elements === before || st.elements === after)).toBe(true);
+    expect(c.getState().currentScene).toBe('cellar');
+  });
 });
 
 describe('MagidClient: session', () => {
@@ -339,6 +356,19 @@ describe('MagidClient: story loading', () => {
     expect(c.getState().envVars).toEqual({ 'freshness-key': 'k2' });
     expect(c.getState().stylesheets).toEqual([]);
     expect(c.getState().currentScene).toBe('start');
+  });
+
+  it('drops the scene of the old story as soon as another story is loaded', async () => {
+    const { fetch } = fakeServer(loaded, menu('oasis'));
+    const { c } = client(fetch);
+    await c.send('');
+    const whileLoading: number[] = [];
+    c.subscribe((st) => { if (st.isLoading) whileLoading.push(st.elements.length); });
+
+    await c.selectStory('oasis.xml');
+
+    expect(whileLoading.length, 'precondition: the load was observed').toBeGreaterThan(0);
+    expect(whileLoading[0]).toBe(0);
   });
 
   it('selectStory sends the path and resets like resetStory', async () => {

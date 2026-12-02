@@ -65,6 +65,11 @@ never insert it as HTML. The pieces (`StreamTracker`, `StreamConnection`,
 
 ## Changes
 
+- **0.9.3**: no blank pane between scenes: while a command runs, `state.elements` keeps the last answer (with
+  `isLoading` true) until the next answer replaces it in one state change; before, it was emptied as the command was
+  sent, so renderers showed nothing for the whole round trip (a visible blink). Loading another story (`set-xml`,
+  `reload-xml`) still empties it at once, with the stylesheets. Renderers should keep the old scene's buttons
+  disabled while `isLoading` and treat each new `elements` array as a new scene.
 - **0.9.2**: the caller's access: `state.accessLevel`, `state.allowedCategories` and `mayUse(category)`, from the
   session start's and the `set-xml` answer's `access-level` and `allowed-categories` (an `access` element in
   `parseResponse`; types `AccessResponse`, `AccessLevelName`, `CommandCategoryName`). Ending the session forgets them.
