@@ -18,4 +18,6 @@ export const STORAGE_KEYS = {
   SESSION_ID: 'session.id',
   FILE_REQUEST_TOKEN: 'session.file-request-token',
   STREAM_TOKEN: 'session.stream-token',
+  // The story the player chose (selectStory), loaded again when a lost session is replaced (rearmStoryOnReconnect).
+  STORY_PATH: 'session.story-path',
 } as const;

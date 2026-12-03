@@ -412,6 +412,119 @@ describe('MagidClient: recovery', () => {
     expect(c.getState().currentScene).toBe('inn');
   });
 
+  // ---- re-arming the player's story in a new session (rearmStoryOnReconnect) ----
+
+  const lostSession = error({ code: 'E01001', message: 'Client id/File request token was not found' });
+  const newSession = { responses: [{ ...session, 'session-id': 'fresh' }, menu('default-start')] };
+  const reloaded = { status: 'The server was reloaded.' };
+
+  it('loads the chosen story again when the server lost the session', async () => {
+    const storage = memoryStorage({ [STORAGE_KEYS.SESSION_ID]: 'dead', [STORAGE_KEYS.STORY_PATH]: 'oasis.xml' });
+    const { fetch, requests } = fakeServer(lostSession, newSession, reloaded, menu('oasis-start'));
+    const { c } = client(fetch, { storage });
+
+    await c.send('look');
+
+    expect(requests.map((r) => [r.cmd, r.params.path, r.session])).toEqual([
+      ['story-reply', undefined, 'dead'],
+      ['', undefined, undefined],
+      ['set-xml', 'oasis.xml', 'fresh'],
+      ['', undefined, 'fresh'],
+    ]);
+    expect(c.getState().currentScene).toBe('oasis-start');
+    expect(storage.get(STORAGE_KEYS.STORY_PATH)).toBe('oasis.xml');
+  });
+
+  it('never shows the default story while it loads the chosen one again', async () => {
+    const storage = memoryStorage({ [STORAGE_KEYS.SESSION_ID]: 'dead', [STORAGE_KEYS.STORY_PATH]: 'oasis.xml' });
+    const { fetch } = fakeServer(lostSession, newSession, reloaded, menu('oasis-start'));
+    const { c } = client(fetch, { storage });
+    const scenes: string[] = [];
+    c.subscribe((state) => scenes.push(state.currentScene));
+
+    await c.send('look');
+
+    expect(scenes).not.toContain('default-start');
+  });
+
+  it('after a page reload, the first command reloads the chosen story too (the choice is in storage)', async () => {
+    const storage = memoryStorage({ [STORAGE_KEYS.SESSION_ID]: 'dead', [STORAGE_KEYS.STORY_PATH]: 'oasis.xml' });
+    const { fetch } = fakeServer(lostSession, newSession, reloaded, menu('oasis-start'));
+    const { c } = client(fetch, { storage });  // a new client over the old storage, as after a reload
+
+    await c.send('');
+
+    expect(c.getState().currentScene).toBe('oasis-start');
+  });
+
+  it('selectStory remembers the story it loaded', async () => {
+    const storage = memoryStorage();
+    const { fetch } = fakeServer({ responses: [session, menu('inn')] }, reloaded);
+    const { c } = client(fetch, { storage });
+    await c.send('');
+
+    await c.selectStory('oasis.xml');
+
+    expect(storage.get(STORAGE_KEYS.STORY_PATH)).toBe('oasis.xml');
+  });
+
+  it('a story the server refused is not remembered', async () => {
+    const storage = memoryStorage();
+    const { fetch } = fakeServer(error({ code: 'E01003', message: 'Cannot parse oasis.xml' }));
+    const { c } = client(fetch, { storage });
+
+    await c.selectStory('oasis.xml');
+
+    expect(storage.get(STORAGE_KEYS.STORY_PATH) ?? '').toBe('');
+  });
+
+  it('with rearmStoryOnReconnect off, a new session shows the server’s default story', async () => {
+    const storage = memoryStorage({ [STORAGE_KEYS.SESSION_ID]: 'dead', [STORAGE_KEYS.STORY_PATH]: 'oasis.xml' });
+    const { fetch, requests } = fakeServer(lostSession, newSession);
+    const { c } = client(fetch, { storage, rearmStoryOnReconnect: false });
+
+    await c.send('look');
+
+    expect(requests).toHaveLength(2);
+    expect(c.getState().currentScene).toBe('default-start');
+  });
+
+  it('a chosen story the new session cannot load leaves the default story, says so and is forgotten', async () => {
+    const storage = memoryStorage({ [STORAGE_KEYS.SESSION_ID]: 'dead', [STORAGE_KEYS.STORY_PATH]: 'gone.xml' });
+    const { fetch } = fakeServer(lostSession, newSession, error({ code: 'E00404', message: 'The story file does not exist or is not visible.' }));
+    const { c, notices } = client(fetch, { storage });
+
+    await c.send('look');
+
+    expect(c.getState().currentScene).toBe('default-start');
+    expect(c.getState().sessionId).toBe('fresh');
+    expect(storage.get(STORAGE_KEYS.STORY_PATH)).toBe('');
+    expect(notices).toEqual(['The server lost your session; your story could not be loaded again, so its default story is shown.']);
+  });
+
+  it('a caller the new session may not let choose a story keeps the default story', async () => {
+    const storage = memoryStorage({ [STORAGE_KEYS.SESSION_ID]: 'dead', [STORAGE_KEYS.STORY_PATH]: 'oasis.xml' });
+    const restricted = { responses: [{ ...session, 'session-id': 'fresh', 'access-level': 'anon', 'allowed-categories': ['play'] }, menu('default-start')] };
+    const { fetch, requests } = fakeServer(lostSession, restricted);
+    const { c } = client(fetch, { storage });
+
+    await c.send('look');
+
+    expect(requests).toHaveLength(2);
+    expect(c.getState().currentScene).toBe('default-start');
+  });
+
+  it('ending the session forgets the chosen story', async () => {
+    const storage = memoryStorage({ [STORAGE_KEYS.STORY_PATH]: 'oasis.xml' });
+    const { fetch } = fakeServer({ responses: [session, menu('inn')] }, {});
+    const { c } = client(fetch, { storage });
+    await c.send('');
+
+    await c.endSession();
+
+    expect(storage.get(STORAGE_KEYS.STORY_PATH)).toBe('');
+  });
+
   it('tells the user when a stale session cannot be re-established', async () => {
     const { fetch } = fakeServer(error({ code: 'E01001' }), error({ code: 'E01000', message: 'Too many sessions' }));
     const { c, notices } = client(fetch, { storage: memoryStorage({ [STORAGE_KEYS.SESSION_ID]: 'dead' }) });

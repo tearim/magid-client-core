@@ -77,6 +77,10 @@ export interface MagidClientOptions {
   streams?: boolean;
   // The EventSource to use (tests, polyfills); null polls instead. Defaults to globalThis.EventSource.
   eventSource?: EventSourceFactory | null;
+  // When the server has lost the session (it restarted, the session expired) and the client opens a new one, load the
+  // story the player chose with selectStory again instead of leaving the server's default story. The choice is kept
+  // in storage, so a page reload after a server restart keeps it too. On by default.
+  rearmStoryOnReconnect?: boolean;
 }
 
 // The session's `available-xmls`: the server sends it as a JSON string; an array or `{ xmls: [...] }` is taken as is.
@@ -158,6 +162,7 @@ export class MagidClient {
   private readonly storage: KeyValueStorage;
   private readonly disabledCommands: string[];
   private readonly streamsEnabled: boolean;
+  private readonly rearmStory: boolean;
   private readonly eventSource?: EventSourceFactory | null;
   private readonly tracker = new StreamTracker();
   private connection: StreamConnection | null = null;
@@ -172,6 +177,7 @@ export class MagidClient {
     this.disabledCommands = options.disabledCommands ?? [];
     this.streamsEnabled = options.streams ?? false;
     this.eventSource = options.eventSource;
+    this.rearmStory = options.rearmStoryOnReconnect ?? true;
     const sessionId = this.storage.get(STORAGE_KEYS.SESSION_ID) || null;
     this.state = {
       baseUrl: options.baseUrl,
@@ -255,9 +261,14 @@ export class MagidClient {
     return this.enqueue(() => this.run({ reply })).then(() => undefined);
   }
 
-  // Loads another story (set-xml). Resolves to false when the client refused it or the server rejected the XML.
+  // Loads another story (set-xml). Resolves to false when the client refused it or the server rejected the XML. The
+  // story is remembered, to be loaded again when a lost session is replaced (rearmStoryOnReconnect).
   selectStory(xmlPath: string): Promise<boolean> {
-    return this.enqueue(() => this.run({ action: 'set-xml', params: { path: xmlPath } }));
+    return this.enqueue(async () => {
+      const ok = await this.run({ action: 'set-xml', params: { path: xmlPath } });
+      if (ok) this.storage.set(STORAGE_KEYS.STORY_PATH, xmlPath);
+      return ok;
+    });
   }
 
   // Restarts the current story (reload-xml). Resolves to false when refused or rejected.
@@ -305,6 +316,7 @@ export class MagidClient {
         // Session may already be gone on the server side; proceed with cleanup.
       }
       this.clearSession();
+      this.storage.set(STORAGE_KEYS.STORY_PATH, '');  // the player left: the next session starts afresh
       this.set({
         connected: false,
         serverConnected: false,
@@ -533,12 +545,14 @@ export class MagidClient {
       if (isStaleSessionError(serverError)) {
         this.clearSession();
         const recoveryRaw = await this.request(CURRENT_MENU, {}, null);
-        if (!parseServerError(recoveryRaw)) {
-          this.loadResponse(recoveryRaw);
-          this.set({ connected: true });
-        } else {
+        if (parseServerError(recoveryRaw)) {
           this.emit('notice', { message: 'Session expired — could not re-establish connection.' });
+          return false;
         }
+        // The new session starts on the server's default story: load the player's story again before showing anything,
+        // so the default story's scene never appears.
+        if (!await this.rearmStoryInNewSession(recoveryRaw)) this.loadResponse(recoveryRaw);
+        this.set({ connected: true });
         return false;
       }
 
@@ -590,6 +604,54 @@ export class MagidClient {
       return false;
     } finally {
       this.set({ isLoading: false });
+    }
+  }
+
+  // After a lost session was replaced: takes the new session's credentials from the session-start answer without
+  // rendering it, loads the remembered story (set-xml) and then its current menu. Returns false when there is nothing
+  // to re-arm or it failed before anything was shown; the caller then shows the session start's own answer (the
+  // default story).
+  private async rearmStoryInNewSession(sessionStartRaw: string): Promise<boolean> {
+    const storyPath = this.rearmStory ? this.storage.get(STORAGE_KEYS.STORY_PATH) : null;
+    if (!storyPath || !this.can('set-xml')) return false;
+    this.adoptCredentials(sessionStartRaw);
+    if (!this.state.sessionId || !this.mayUse('choose-story')) return false;
+    const sessionId = this.state.sessionId;
+    const chosen = await this.request({ action: 'set-xml', params: { path: storyPath } }, {}, sessionId);
+    if (parseServerError(chosen)) {
+      this.storage.set(STORAGE_KEYS.STORY_PATH, '');
+      this.emit('notice', { message: 'The server lost your session; your story could not be loaded again, so its default story is shown.' });
+      return false;
+    }
+    this.adoptCredentials(chosen);  // the set-xml answer: the caller's access for this story
+    this.set({ elements: [], stylesheets: [], currentScene: '', menuClass: '', envVars: {}, userInputs: {} });
+    const menuRaw = await this.request(CURRENT_MENU, {}, sessionId);
+    if (parseServerError(menuRaw)) {
+      this.emit('notice', { message: 'The server lost your session; your story was loaded again, but its scene could not be shown.' });
+      return true;
+    }
+    this.loadResponse(menuRaw);
+    this.emit('notice', { message: 'The server lost your session; your story was loaded again from its start.' });
+    return true;
+  }
+
+  // Applies an answer's session credentials and access, rendering nothing (rearmStoryInNewSession).
+  private adoptCredentials(raw: string): void {
+    let json: object;
+    try {
+      json = JSON.parse(raw);
+    } catch {
+      return;
+    }
+    for (const el of parseResponse(json, this.state.baseUrl)) {
+      this.applySession(el);
+      this.applyAccess(el);
+      if (el.type === 'responses') {
+        el.elements.forEach((child) => {
+          this.applySession(child);
+          this.applyAccess(child);
+        });
+      }
     }
   }
 

@@ -1,6 +1,6 @@
 {
   "name": "@magiden/client-core",
-  "version": "0.9.3",
+  "version": "0.9.4",
   "description": "Framework-free Magid client: server protocol, response parsing and presentation semantics",
   "keywords": [
     "magid",

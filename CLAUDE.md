@@ -145,7 +145,9 @@ signals); `subscribe` and `on('notice' | 'viewport')` observe it. Renderers neve
   holding its anchor. A new menu resets `userInputs` to the batch's `input-value`s.
 - **Scene sync / freshness**: `currentScene` and the `freshness-key` var go out with every command. On a
   `status: 'error'` payload the client tells apart a stale session (dropped, a fresh one opened, the action not
-  retried), a blocking `E01*` error (`connectivityBlockedError`), a scene mismatch (action dismissed, current menu
+  retried; with `rearmStoryOnReconnect`, on by default, the story the player chose with `selectStory`, kept in storage
+  as `STORAGE_KEYS.STORY_PATH`, is loaded again in the new session before anything is rendered, so the server's
+  default story never shows; `endSession` forgets it), a blocking `E01*` error (`connectivityBlockedError`), a scene mismatch (action dismissed, current menu
   re-fetched, `notice`) and a freshness-key mismatch (same request, `story-reply` and `reply` included, retried once with the corrected key).
 - **Story loading** (`selectStory` = `set-xml`, `resetStory` = `reload-xml`) first drops elements, stylesheets, vars,
   scene and inputs. Any other command keeps `elements` (the last scene) until its answer replaces them, so a renderer

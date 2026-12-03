@@ -21,6 +21,9 @@ if (client.can('reload-xml')) await client.resetStory();
 ```
 
 - **One command at a time:** commands are queued; each resolves when it has finished.
+- **A lost session keeps its story:** when the server lost the session (it restarted, the session expired), the
+  client opens a new one and loads the story the player chose with `selectStory` again, instead of the server's
+  default story, also after a page reload (the choice is kept in storage). `rearmStoryOnReconnect: false` turns it off.
 - **Server capabilities:** `can(command)` follows the server's `allowed-commands`; disallowed commands are refused
   without a request.
 - **The caller's access:** `state.accessLevel` (`anon`, `user`, `moderator`, `admin`) and `state.allowedCategories`
@@ -65,6 +68,9 @@ never insert it as HTML. The pieces (`StreamTracker`, `StreamConnection`,
 
 ## Changes
 
+- **0.9.4**: a lost session keeps its story: `selectStory`'s story is remembered (`STORAGE_KEYS.STORY_PATH`) and
+  loaded again when a new session replaces a lost one, before anything is shown; option `rearmStoryOnReconnect`
+  (default on); `endSession` forgets the story. If the story can't be loaded, the default one stays, with a `notice`.
 - **0.9.3**: no blank pane between scenes: while a command runs, `state.elements` keeps the last answer (with
   `isLoading` true) until the next answer replaces it in one state change; before, it was emptied as the command was
   sent, so renderers showed nothing for the whole round trip (a visible blink). Loading another story (`set-xml`,
