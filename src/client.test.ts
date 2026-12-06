@@ -34,6 +34,8 @@ const session = { 'session-id': 'sess-1', 'file-request-token': 'tok-1', 'server
 const menu = (name: string, extra: object = {}) => ({ menu: name, 'menu-description': `You are at ${name}.`, ...extra });
 const config = (vars: Record<string, string>) => ({ config: vars });
 const error = (payload: object) => ({ status: 'error', ...payload });
+// The Magid server's answer to a stale freshness key or a wrong scene: no status, the server's key and scene.
+const syncReply = (payload: object) => ({ message: 'Freshness key is wrong.', ...payload });
 
 describe('MagidClient: responses', () => {
   it('applies session, config and menu from one batch and renders only the menu', async () => {
@@ -536,7 +538,7 @@ describe('MagidClient: recovery', () => {
   it('dismisses the action on a scene mismatch and restores the server scene', async () => {
     const { fetch, requests } = fakeServer(
       { responses: [session, config({ 'freshness-key': 'k1' }), menu('inn')] },
-      error({ message: 'scene mismatch', 'freshness-key': 'k9', 'current-scene': 'cellar' }),
+      syncReply({ message: 'scene mismatch', 'freshness-key': 'k9', 'current-scene': 'cellar' }),
       menu('cellar'),
     );
     const { c, notices } = client(fetch);
@@ -554,7 +556,7 @@ describe('MagidClient: recovery', () => {
   it('retries the same command once with a corrected freshness key', async () => {
     const { fetch, requests } = fakeServer(
       { responses: [session, config({ 'freshness-key': 'k1' }), menu('inn')] },
-      error({ message: 'stale key', 'freshness-key': 'k2', 'current-scene': 'inn' }),
+      syncReply({ 'freshness-key': 'k2', 'current-scene': 'inn' }),
       menu('inn', { 'menu-description': 'Cheers!' }),
     );
     const { c, notices } = client(fetch);
@@ -572,7 +574,7 @@ describe('MagidClient: recovery', () => {
   });
 
   it('keeps command parameters when retrying with a corrected freshness key', async () => {
-    const { fetch, requests } = fakeServer(error({ 'freshness-key': 'k2' }), menu('oasis'));
+    const { fetch, requests } = fakeServer(syncReply({ 'freshness-key': 'k2' }), menu('oasis'));
     const { c } = client(fetch);
     await c.selectStory('oasis.xml');
     expect(requests[1].params).toMatchObject({ cmd: 'set-xml', path: 'oasis.xml', 'freshness-key': 'k2' });
@@ -580,11 +582,67 @@ describe('MagidClient: recovery', () => {
   });
 
   it('gives up after one failed retry', async () => {
-    const { fetch, requests } = fakeServer(error({ 'freshness-key': 'k2' }), error({ 'freshness-key': 'k3' }));
+    const { fetch, requests } = fakeServer(syncReply({ 'freshness-key': 'k2' }), syncReply({ 'freshness-key': 'k3' }));
     const { c, notices } = client(fetch);
     await c.send('drink');
     expect(requests).toHaveLength(2);
     expect(notices).toEqual(['Cannot synchronize with server — please try again or reconnect.']);
+  });
+
+  it('takes a sync reply with status "error" for a sync reply too', async () => {
+    const { fetch, requests } = fakeServer(error({ 'freshness-key': 'k2' }), menu('inn'));
+    const { c, notices } = client(fetch);
+    await c.send('drink');
+    expect(requests[1].params).toMatchObject({ reply: 'drink', 'freshness-key': 'k2' });
+    expect(notices).toEqual([]);
+  });
+
+  it('never shows a sync reply as a scene', async () => {
+    const { fetch } = fakeServer(
+      { responses: [session, config({ 'freshness-key': 'k1' }), menu('inn')] },
+      syncReply({ 'freshness-key': 'k2', 'current-scene': 'inn' }),
+      syncReply({ 'freshness-key': 'k3', 'current-scene': 'inn' }),
+    );
+    const { c } = client(fetch);
+    await c.send('');
+    const scene = c.getState().elements;
+
+    await c.send('drink');
+
+    expect(c.getState().elements).toBe(scene);
+  });
+
+  it('shows a server error as the server words it, without retrying', async () => {
+    const reason = "Command 'set-xml' is not supported at this state. You probably must start a session first.";
+    const { fetch, requests } = fakeServer(error({ code: 'E00000', message: reason }));
+    const { c, notices } = client(fetch);
+
+    const ok = await c.selectStory('oasis.xml');
+
+    expect(ok).toBe(false);
+    expect(requests).toHaveLength(1);
+    expect(notices).toEqual([reason]);
+  });
+
+  it('keeps the scene on a server error', async () => {
+    const { fetch } = fakeServer(
+      { responses: [session, config({ 'freshness-key': 'k1' }), menu('inn')] },
+      error({ code: 'E00000', message: 'Too many sessions' }),
+    );
+    const { c } = client(fetch);
+    await c.send('');
+    const scene = c.getState().elements;
+
+    await c.send('drink');
+
+    expect(c.getState().elements).toBe(scene);
+  });
+
+  it('shows the server error a retry ends in', async () => {
+    const { fetch } = fakeServer(syncReply({ 'freshness-key': 'k2' }), error({ code: 'E00000', message: 'Too many sessions' }));
+    const { c, notices } = client(fetch);
+    await c.send('drink');
+    expect(notices).toEqual(['Too many sessions']);
   });
 });
 

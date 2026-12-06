@@ -121,6 +121,29 @@ function parseServerError(raw: string): ServerErrorPayload | null {
   return null;
 }
 
+// The server's answer to a stale freshness key or a scene the client has wrong: its current key and scene, with a
+// message. The Magid server sends it without a status (story-server MagidServerCoreActions); one with status "error" is
+// a sync reply too. Any other error carries neither key: it is no sync problem, and a retry can't mend it.
+type SyncReply = Pick<ServerErrorPayload, 'message' | 'freshness-key' | 'current-scene'>;
+
+function parseSyncReply(raw: string): SyncReply | null {
+  try {
+    const json = JSON.parse(raw);
+    if (json && typeof json === 'object' && !Array.isArray(json) && !('responses' in json)
+      && (typeof json['freshness-key'] === 'string' || typeof json['current-scene'] === 'string')) {
+      return json as SyncReply;
+    }
+  } catch {
+    // not JSON: not a sync reply
+  }
+  return null;
+}
+
+// Whether a reply is no scene: an error or a sync reply.
+function isFailure(raw: string): boolean {
+  return parseSyncReply(raw) !== null || parseServerError(raw) !== null;
+}
+
 function isStaleSessionError(error: ServerErrorPayload): boolean {
   if (error.code) return error.code === ERROR_CODES.SESSION_NOT_FOUND;
   return error.message === 'Client id/File request token was not found';
@@ -533,70 +556,13 @@ export class MagidClient {
     try {
       const sessionId = this.state.sessionId;
       const raw = await this.request(command, extra, sessionId);
-      const serverError = parseServerError(raw);
+      const sync = parseSyncReply(raw);
+      const serverError = sync ? null : parseServerError(raw);
 
-      if (!serverError) {
-        const ok = this.loadResponse(raw);
-        this.set({ connected: true });
-        return ok;
-      }
+      if (sync) return await this.resync(command, sync, currentScene, sessionId);
+      if (serverError) return await this.recoverFromError(serverError);
 
-      // Stale session: credentials rejected by the server — drop them and re-establish.
-      if (isStaleSessionError(serverError)) {
-        this.clearSession();
-        const recoveryRaw = await this.request(CURRENT_MENU, {}, null);
-        if (parseServerError(recoveryRaw)) {
-          this.emit('notice', { message: 'Session expired — could not re-establish connection.' });
-          return false;
-        }
-        // The new session starts on the server's default story: load the player's story again before showing anything,
-        // so the default story's scene never appears.
-        if (!await this.rearmStoryInNewSession(recoveryRaw)) this.loadResponse(recoveryRaw);
-        this.set({ connected: true });
-        return false;
-      }
-
-      // Fatal/blocking errors (e.g. a story file that can't be parsed) aren't recoverable by retrying.
-      if (isConnectivityBlockingCode(serverError.code)) {
-        this.handleServerError(serverError);
-        this.set({ elements: [] });
-        return false;
-      }
-
-      const correctedKey = serverError['freshness-key'];
-      const correctedScene = serverError['current-scene'];
-      const envVars = { ...this.state.envVars };
-      if (correctedKey) envVars['freshness-key'] = correctedKey;
-
-      // Scene mismatch: the client was on a different scene than the server. Dismiss the action and re-fetch the
-      // current menu instead.
-      if (correctedScene !== undefined && correctedScene !== currentScene) {
-        this.set({ envVars, currentScene: correctedScene });
-        this.emit('notice', { message: 'Your action was dismissed — the client was out of sync. The current menu has been restored.' });
-
-        const recoveryExtra: Record<string, string> = {};
-        if (correctedKey) recoveryExtra['freshness-key'] = correctedKey;
-        if (correctedScene) recoveryExtra['current-scene'] = correctedScene;
-        const recoveryRaw = await this.request(CURRENT_MENU, recoveryExtra, sessionId);
-        if (!parseServerError(recoveryRaw)) {
-          this.loadResponse(recoveryRaw);
-          this.set({ connected: true });
-        }
-        return false;
-      }
-
-      // Freshness key mismatch: retry the same request (same reply or action) once with the corrected key.
-      this.set({ envVars, ...(correctedScene !== undefined && { currentScene: correctedScene }) });
-      const retryExtra: Record<string, string> = this.userInputExtra();
-      if (correctedKey) retryExtra['freshness-key'] = correctedKey;
-      if (correctedScene) retryExtra['current-scene'] = correctedScene;
-
-      const retryRaw = await this.request(command, retryExtra, sessionId);
-      if (parseServerError(retryRaw)) {
-        this.emit('notice', { message: 'Cannot synchronize with server — please try again or reconnect.' });
-        return false;
-      }
-      const ok = this.loadResponse(retryRaw);
+      const ok = this.loadResponse(raw);
       this.set({ connected: true });
       return ok;
     } catch (e) {
@@ -605,6 +571,76 @@ export class MagidClient {
     } finally {
       this.set({ isLoading: false });
     }
+  }
+
+  // A server error (not a sync reply): a lost session is replaced; any other error is shown as the server words it,
+  // and the scene stays (a blocking one also blocks the story). Nothing is retried: a retry can't mend these.
+  private async recoverFromError(serverError: ServerErrorPayload): Promise<boolean> {
+    // Stale session: credentials rejected by the server — drop them and re-establish.
+    if (isStaleSessionError(serverError)) {
+      this.clearSession();
+      const recoveryRaw = await this.request(CURRENT_MENU, {}, null);
+      if (parseServerError(recoveryRaw)) {
+        this.emit('notice', { message: 'Session expired — could not re-establish connection.' });
+        return false;
+      }
+      // The new session starts on the server's default story: load the player's story again before showing anything,
+      // so the default story's scene never appears.
+      if (!await this.rearmStoryInNewSession(recoveryRaw)) this.loadResponse(recoveryRaw);
+      this.set({ connected: true });
+      return false;
+    }
+
+    // Fatal/blocking errors (e.g. a story file that can't be parsed) also end the scene.
+    this.handleServerError(serverError);
+    if (isConnectivityBlockingCode(serverError.code)) this.set({ elements: [] });
+    return false;
+  }
+
+  // A sync reply: the client's freshness key or scene was out of date. A wrong scene dismisses the action and fetches
+  // the server's scene; a stale key retries the same command (reply or action) once with the server's key.
+  private async resync(command: Command, sync: SyncReply, currentScene: string, sessionId: string | null): Promise<boolean> {
+    const correctedKey = sync['freshness-key'];
+    const correctedScene = sync['current-scene'];
+    const envVars = { ...this.state.envVars };
+    if (correctedKey) envVars['freshness-key'] = correctedKey;
+
+    // Scene mismatch: the client was on a different scene than the server. Dismiss the action and re-fetch the
+    // current menu instead.
+    if (correctedScene !== undefined && correctedScene !== currentScene) {
+      this.set({ envVars, currentScene: correctedScene });
+      this.emit('notice', { message: 'Your action was dismissed — the client was out of sync. The current menu has been restored.' });
+
+      const recoveryExtra: Record<string, string> = {};
+      if (correctedKey) recoveryExtra['freshness-key'] = correctedKey;
+      if (correctedScene) recoveryExtra['current-scene'] = correctedScene;
+      const recoveryRaw = await this.request(CURRENT_MENU, recoveryExtra, sessionId);
+      if (!isFailure(recoveryRaw)) {
+        this.loadResponse(recoveryRaw);
+        this.set({ connected: true });
+      }
+      return false;
+    }
+
+    // Freshness key mismatch: retry the same request (same reply or action) once with the corrected key.
+    this.set({ envVars, ...(correctedScene !== undefined && { currentScene: correctedScene }) });
+    const retryExtra: Record<string, string> = this.userInputExtra();
+    if (correctedKey) retryExtra['freshness-key'] = correctedKey;
+    if (correctedScene) retryExtra['current-scene'] = correctedScene;
+
+    const retryRaw = await this.request(command, retryExtra, sessionId);
+    if (parseSyncReply(retryRaw)) {
+      this.emit('notice', { message: 'Cannot synchronize with server — please try again or reconnect.' });
+      return false;
+    }
+    const retryError = parseServerError(retryRaw);
+    if (retryError) {
+      this.handleServerError(retryError);
+      return false;
+    }
+    const ok = this.loadResponse(retryRaw);
+    this.set({ connected: true });
+    return ok;
   }
 
   // After a lost session was replaced: takes the new session's credentials from the session-start answer without
@@ -618,7 +654,7 @@ export class MagidClient {
     if (!this.state.sessionId || !this.mayUse('choose-story')) return false;
     const sessionId = this.state.sessionId;
     const chosen = await this.request({ action: 'set-xml', params: { path: storyPath } }, {}, sessionId);
-    if (parseServerError(chosen)) {
+    if (isFailure(chosen)) {
       this.storage.set(STORAGE_KEYS.STORY_PATH, '');
       this.emit('notice', { message: 'The server lost your session; your story could not be loaded again, so its default story is shown.' });
       return false;
@@ -626,7 +662,7 @@ export class MagidClient {
     this.adoptCredentials(chosen);  // the set-xml answer: the caller's access for this story
     this.set({ elements: [], stylesheets: [], currentScene: '', menuClass: '', envVars: {}, userInputs: {} });
     const menuRaw = await this.request(CURRENT_MENU, {}, sessionId);
-    if (parseServerError(menuRaw)) {
+    if (isFailure(menuRaw)) {
       this.emit('notice', { message: 'The server lost your session; your story was loaded again, but its scene could not be shown.' });
       return true;
     }

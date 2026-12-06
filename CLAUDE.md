@@ -143,12 +143,16 @@ signals); `subscribe` and `on('notice' | 'viewport')` observe it. Renderers neve
   text contains its `text-anchor` (`detached-elements` on that narration); the rest go to the batch's `menu`
   (`prepend`, `append`, or `by-anchor` in the menu description). The server sends a detached element *before* the text
   holding its anchor. A new menu resets `userInputs` to the batch's `input-value`s.
-- **Scene sync / freshness**: `currentScene` and the `freshness-key` var go out with every command. On a
-  `status: 'error'` payload the client tells apart a stale session (dropped, a fresh one opened, the action not
+- **Scene sync / freshness**: `currentScene` and the `freshness-key` var go out with every command. A *sync reply*
+  is any object carrying `freshness-key` or `current-scene` (the Magid server sends it without `status`, with
+  `message`; `parseSyncReply`): a scene mismatch dismisses the action and re-fetches the current menu (`notice`), a
+  stale key retries the same request (`story-reply` and `reply` included) once with the corrected key, and a second
+  sync reply ends in "Cannot synchronize". A sync reply is never loaded as a scene. Any other `status: 'error'`
+  payload is never retried; the client tells apart a stale session (dropped, a fresh one opened, the action not
   retried; with `rearmStoryOnReconnect`, on by default, the story the player chose with `selectStory`, kept in storage
   as `STORAGE_KEYS.STORY_PATH`, is loaded again in the new session before anything is rendered, so the server's
-  default story never shows; `endSession` forgets it), a blocking `E01*` error (`connectivityBlockedError`), a scene mismatch (action dismissed, current menu
-  re-fetched, `notice`) and a freshness-key mismatch (same request, `story-reply` and `reply` included, retried once with the corrected key).
+  default story never shows; `endSession` forgets it), a blocking `E01*` error (`connectivityBlockedError`, the scene emptied) and every other error (its `message` as a
+  `notice`, the scene kept).
 - **Story loading** (`selectStory` = `set-xml`, `resetStory` = `reload-xml`) first drops elements, stylesheets, vars,
   scene and inputs. Any other command keeps `elements` (the last scene) until its answer replaces them, so a renderer
   never shows a blank pane between scenes; `isLoading` marks the wait. Commands run **one at a time** (queue).
