@@ -73,13 +73,14 @@ only draw what `MagidClient` hands them.
 ```powershell
 npm install          # dev tools only; also runs `prepare` → build
 npm run build        # tsc -p tsconfig.build.json → dist/ (ESM + .d.ts + maps; tests excluded)
-npm test             # vitest run (Node environment)
+npm test             # vitest run (Node environment), through scripts/vitest.mjs
 npm run typecheck    # tsc --noEmit
 npm run lint         # eslint
 npm pack --dry-run   # what would be published (dist + src without tests)
 ```
 
-Run a single test file: `npx vitest run src/html.test.ts`; by name: `npx vitest run -t "parses a menu response"`.
+Run a single test file: `npm test -- src/html.test.ts`; by name: `npm test -- -t "parses a menu response"`.
+`npm test` starts Vitest through `scripts/vitest.mjs`, from the project's real path: a terminal on Windows may spell the drive `c:\`, and Vitest started there directly (`npx vitest`, an IDE runner) loads itself twice and fails every suite ("reading 'config'"). Use `npm test -- <args>` to pass arguments.
 
 `npm install` from scratch crashed in npm's resolver (`Cannot read properties of null (reading 'edgesOut')`, npm 10 and
 11) during the extraction; the committed `package-lock.json` avoids it (`npm ci` / `npm install` with the lockfile work).
