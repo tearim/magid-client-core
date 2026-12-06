@@ -22,13 +22,3 @@ Delete an entry once it's resolved. Each entry: what's wrong, where, why it matt
   `set-xml` without one, gets "not supported at this state" twice and reports a sync problem instead of the real cause.
 - Fix idea: retry only when the error carries a `freshness-key`; show other errors' `message` as a notice (and keep
   `sessionId` null so the UI can offer to reconnect).
-
-### P6. `selectStory` without a session fails instead of opening one (2026-12-06)
-- `MagidClient.selectStory` (`src/client.ts`) runs `set-xml` with whatever session the client has. After `endSession`
-  it has none, so the server answers that the action isn't supported at this state; through P5 that becomes the
-  freshness retry, again without a session, and the player sees "Cannot synchronize with server". Seen in the React and
-  JS clients: Options → Arm XML after End session.
-- Both clients work around it: their `selectStory` sends `''` first when there is no session (rct
-  `store/magidStore.ts`, js `instance.ts`), as their startup already did.
-- Fix idea: in `selectStory` (and `resetStory`), open a session first when `state.sessionId` is null; then the
-  clients' workaround can go.
