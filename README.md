@@ -24,6 +24,10 @@ if (client.can('reload-xml')) await client.resetStory();
 - **A lost session keeps its story:** when the server lost the session (it restarted, the session expired), the
   client opens a new one and loads the story the player chose with `selectStory` again, instead of the server's
   default story, also after a page reload (the choice is kept in storage). `rearmStoryOnReconnect: false` turns it off.
+- **Server errors as the server words them:** a reply carrying `freshness-key` or `current-scene` is a sync reply
+  (a stale key is retried once with the server's key; a wrong scene dismisses the action and fetches the server's
+  scene), and is never shown as a scene. Every other error reaches the UI as a `notice` with the server's message,
+  the scene kept; it is never retried.
 - **Server capabilities:** `can(command)` follows the server's `allowed-commands`; disallowed commands are refused
   without a request.
 - **The caller's access:** `state.accessLevel` (`anon`, `user`, `moderator`, `admin`) and `state.allowedCategories`
@@ -68,6 +72,10 @@ never insert it as HTML. The pieces (`StreamTracker`, `StreamConnection`,
 
 ## Changes
 
+- **0.9.5**: sync replies are recognized by their keys (`freshness-key`, `current-scene`), with or without a
+  `status`: the Magid server sends them without one, so 0.9.4 loaded them as an empty scene and never corrected the
+  key. Any other error is no longer retried: its `message` is the `notice` (before, a second failure ended in "Cannot
+  synchronize with server" whatever the cause, e.g. `set-xml` without a session).
 - **0.9.4**: a lost session keeps its story: `selectStory`'s story is remembered (`STORAGE_KEYS.STORY_PATH`) and
   loaded again when a new session replaces a lost one, before anything is shown; option `rearmStoryOnReconnect`
   (default on); `endSession` forgets the story. If the story can't be loaded, the default one stays, with a `notice`.
@@ -108,11 +116,14 @@ never insert it as HTML. The pieces (`StreamTracker`, `StreamConnection`,
 
 ```sh
 npm install        # also builds dist/
-npm test           # vitest (Node)
+npm test           # vitest (Node), through scripts/vitest.mjs; arguments: npm test -- src/client.test.ts
 npm run typecheck
 npm run lint
 npm run build
 ```
+
+`npm test` starts Vitest from the project's real path, so the tests run the same whether a Windows terminal spells the
+drive `C:\` or `c:\` (Vitest started directly from `c:\` loads itself twice and fails every suite).
 
 ## License
 
