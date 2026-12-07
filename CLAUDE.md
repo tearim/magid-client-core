@@ -145,7 +145,7 @@ signals); `subscribe` and `on('notice' | 'viewport')` observe it. Renderers neve
   (`prepend`, `append`, or `by-anchor` in the menu description). The server sends a detached element *before* the text
   holding its anchor. A new menu resets `userInputs` to the batch's `input-value`s.
 - **Scene sync / freshness**: `currentScene` and the `freshness-key` var go out with every command. A *sync reply*
-  is any object carrying a sync code (`E09100`–`E09102`, `isSyncCode` in `errorCodes.ts`; the server sends them since
+  is any object carrying a sync code (`I09100`–`I09102`, `isSyncCode` in `errorCodes.ts`; the server sends them since
   2026-12-07) or `freshness-key` or `current-scene` (the Magid server sends it without `status`, with
   `message`; `parseSyncReply`): a scene mismatch dismisses the action and re-fetches the current menu (`notice`), a
   stale key retries the same request (`story-reply` and `reply` included) once with the corrected key, and a second

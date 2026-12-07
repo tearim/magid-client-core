@@ -24,7 +24,7 @@ if (client.can('reload-xml')) await client.resetStory();
 - **A lost session keeps its story:** when the server lost the session (it restarted, the session expired), the
   client opens a new one and loads the story the player chose with `selectStory` again, instead of the server's
   default story, also after a page reload (the choice is kept in storage). `rearmStoryOnReconnect: false` turns it off.
-- **Server errors as the server words them:** a reply carrying a sync code (`E09100`–`E09102`, `isSyncCode`), or
+- **Server errors as the server words them:** a reply carrying a sync code (`I09100`–`I09102`, `isSyncCode`), or
   `freshness-key` or `current-scene`, is a sync reply
   (a stale key is retried once with the server's key; a wrong scene dismisses the action and fetches the server's
   scene), and is never shown as a scene. Every other error reaches the UI as a `notice` with the server's message,
@@ -73,7 +73,7 @@ never insert it as HTML. The pieces (`StreamTracker`, `StreamConnection`,
 
 ## Changes
 
-- **Unreleased**: the server's sync codes (`E09100` out of sync, `E09101` no freshness key, `E09102` wrong freshness
+- **Unreleased**: the server's sync codes (`I09100` out of sync, `I09101` no freshness key, `I09102` wrong freshness
   key) are in `ERROR_CODES`; a reply carrying one is a sync reply (`isSyncCode`), as one recognized by its keys.
 - **0.9.5**: sync replies are recognized by their keys (`freshness-key`, `current-scene`), with or without a
   `status`: the Magid server sends them without one, so 0.9.4 loaded them as an empty scene and never corrected the

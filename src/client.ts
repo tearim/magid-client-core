@@ -123,7 +123,7 @@ function parseServerError(raw: string): ServerErrorPayload | null {
 
 // The server's answer to a stale freshness key or a scene the client has wrong: its current key and scene, with a
 // message. The Magid server sends it without a status (story-server MagidServerCoreActions) and, since 2026-12-07,
-// with a sync code (E091*, isSyncCode); one with status "error" is a sync reply too. It is recognized by its code or,
+// with a sync code (I091*, isSyncCode); one with status "error" is a sync reply too. It is recognized by its code or,
 // for servers that send none, by its keys. Any other error carries neither: it is no sync problem, and a retry can't
 // mend it.
 type SyncReply = Pick<ServerErrorPayload, 'code' | 'message' | 'freshness-key' | 'current-scene'>;

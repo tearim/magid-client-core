@@ -1,4 +1,5 @@
-// Mirrors the server's error code constants (see the server's error-code enum).
+// Mirrors the server's reply codes (story-server MagidServerReplyCodes): E* are errors, sent with status "error";
+// I* are info codes, sent without it.
 // This is the single source of truth for known code values — add newly
 // introduced codes here only; nothing else should hardcode a code string.
 export const ERROR_CODES = {
@@ -14,11 +15,11 @@ export const ERROR_CODES = {
   // E09*: Client-related
   CLIENT_ID_NOT_PROVIDED: 'E09000',
 
-  // E091*: sync replies. The client's scene or freshness key is out of date; the server sends these without
-  // status "error", with its own key and scene (see isSyncCode).
-  CLIENT_IS_OUT_OF_SYNC: 'E09100',
-  CLIENT_HAS_NO_FRESHKEY: 'E09101',
-  CLIENT_HAS_WRONG_FRESHKEY: 'E09102',
+  // I09*: info codes, not errors. I091*: sync replies. The client's scene or freshness key is out of date; the
+  // server sends these without status "error", with its own key and scene (see isSyncCode).
+  CLIENT_IS_OUT_OF_SYNC: 'I09100',
+  CLIENT_HAS_NO_FRESHKEY: 'I09101',
+  CLIENT_HAS_WRONG_FRESHKEY: 'I09102',
 } as const;
 
 export type ErrorCode = typeof ERROR_CODES[keyof typeof ERROR_CODES];
