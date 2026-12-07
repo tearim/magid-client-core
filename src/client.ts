@@ -1,6 +1,6 @@
 import { isCommandAllowed, parseAllowedCommands } from './capabilities.ts';
 import { parseResponse, type ParsedElement } from './elementFactory.ts';
-import { ERROR_CODES, isConnectivityBlockingCode } from './errorCodes.ts';
+import { ERROR_CODES, isConnectivityBlockingCode, isSyncCode } from './errorCodes.ts';
 import { parseHtmlPolicy, type HtmlPolicy } from './html.ts';
 import type { ConfigData, DetachedElementResponse, NarrationResponse, ServerErrorPayload, XmlEntry } from './protocol.ts';
 import { memoryStorage, STORAGE_KEYS, type KeyValueStorage } from './storage.ts';
@@ -122,15 +122,17 @@ function parseServerError(raw: string): ServerErrorPayload | null {
 }
 
 // The server's answer to a stale freshness key or a scene the client has wrong: its current key and scene, with a
-// message. The Magid server sends it without a status (story-server MagidServerCoreActions); one with status "error" is
-// a sync reply too. Any other error carries neither key: it is no sync problem, and a retry can't mend it.
-type SyncReply = Pick<ServerErrorPayload, 'message' | 'freshness-key' | 'current-scene'>;
+// message. The Magid server sends it without a status (story-server MagidServerCoreActions) and, since 2026-12-07,
+// with a sync code (E091*, isSyncCode); one with status "error" is a sync reply too. It is recognized by its code or,
+// for servers that send none, by its keys. Any other error carries neither: it is no sync problem, and a retry can't
+// mend it.
+type SyncReply = Pick<ServerErrorPayload, 'code' | 'message' | 'freshness-key' | 'current-scene'>;
 
 function parseSyncReply(raw: string): SyncReply | null {
   try {
     const json = JSON.parse(raw);
     if (json && typeof json === 'object' && !Array.isArray(json) && !('responses' in json)
-      && (typeof json['freshness-key'] === 'string' || typeof json['current-scene'] === 'string')) {
+      && (isSyncCode(json.code) || typeof json['freshness-key'] === 'string' || typeof json['current-scene'] === 'string')) {
       return json as SyncReply;
     }
   } catch {

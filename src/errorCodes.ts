@@ -13,6 +13,12 @@ export const ERROR_CODES = {
 
   // E09*: Client-related
   CLIENT_ID_NOT_PROVIDED: 'E09000',
+
+  // E091*: sync replies. The client's scene or freshness key is out of date; the server sends these without
+  // status "error", with its own key and scene (see isSyncCode).
+  CLIENT_IS_OUT_OF_SYNC: 'E09100',
+  CLIENT_HAS_NO_FRESHKEY: 'E09101',
+  CLIENT_HAS_WRONG_FRESHKEY: 'E09102',
 } as const;
 
 export type ErrorCode = typeof ERROR_CODES[keyof typeof ERROR_CODES];
@@ -23,6 +29,17 @@ export type ErrorCode = typeof ERROR_CODES[keyof typeof ERROR_CODES];
 // ever needs to become a per-code decision rather than per-prefix, this is the
 // only place to change.
 const CONNECTIVITY_BLOCKING_PREFIX = 'E01';
+
+// Whether a code marks a sync reply: no error to show, the client corrects its key or scene and goes on.
+const SYNC_CODES: readonly string[] = [
+  ERROR_CODES.CLIENT_IS_OUT_OF_SYNC,
+  ERROR_CODES.CLIENT_HAS_NO_FRESHKEY,
+  ERROR_CODES.CLIENT_HAS_WRONG_FRESHKEY,
+];
+
+export function isSyncCode(code: string | undefined): boolean {
+  return !!code && SYNC_CODES.includes(code);
+}
 
 export function isConnectivityBlockingCode(code: string | undefined): boolean {
   return !!code && code.startsWith(CONNECTIVITY_BLOCKING_PREFIX);

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { MagidClient, type MagidClientOptions } from './client.ts';
 import { memoryStorage, STORAGE_KEYS } from './storage.ts';
+import { ERROR_CODES } from './errorCodes.ts';
 import type { FetchLike } from './transport.ts';
 
 const BASE = 'http://localhost:8090';
@@ -571,6 +572,55 @@ describe('MagidClient: recovery', () => {
     });
     expect(c.getState().envVars['freshness-key']).toBe('k2');
     expect(notices).toEqual([]);
+  });
+
+  it('takes a reply with a sync code for a sync reply, as the Magid server sends it', async () => {
+    const { fetch, requests } = fakeServer(
+      { responses: [session, config({ 'freshness-key': 'k1' }), menu('inn')] },
+      { message: 'Freshness key is wrong.', code: ERROR_CODES.CLIENT_HAS_WRONG_FRESHKEY, 'freshness-key': 'k2', 'current-scene': 'inn' },
+      menu('inn', { 'menu-description': 'Cheers!' }),
+    );
+    const { c, notices } = client(fetch);
+    await c.send('');
+
+    await c.send('drink');
+
+    expect(requests[2].params).toMatchObject({ cmd: 'story-reply', reply: 'drink', 'freshness-key': 'k2' });
+    expect(c.getState().envVars['freshness-key']).toBe('k2');
+    expect(notices).toEqual([]);
+  });
+
+  it('a sync code alone makes a sync reply: the command is retried, nothing is loaded as a scene', async () => {
+    const { fetch, requests } = fakeServer(
+      { responses: [session, config({ 'freshness-key': 'k1' }), menu('inn')] },
+      { message: 'Freshness key was not provided by the client', code: ERROR_CODES.CLIENT_HAS_NO_FRESHKEY },
+      menu('inn', { 'menu-description': 'Cheers!' }),
+    );
+    const { c, notices } = client(fetch);
+    await c.send('');
+
+    await c.send('drink');
+
+    expect(requests).toHaveLength(3);
+    expect(requests[2].params).toMatchObject({ cmd: 'story-reply', reply: 'drink' });
+    expect(c.getState().currentScene).toBe('inn');
+    expect(notices).toEqual([]);
+  });
+
+  it('a scene mismatch with its sync code dismisses the action and fetches the server’s scene', async () => {
+    const { fetch, requests } = fakeServer(
+      { responses: [session, config({ 'freshness-key': 'k1' }), menu('inn')] },
+      { message: 'out of sync', code: ERROR_CODES.CLIENT_IS_OUT_OF_SYNC, 'freshness-key': 'k9', 'current-scene': 'cellar' },
+      menu('cellar'),
+    );
+    const { c, notices } = client(fetch);
+    await c.send('');
+
+    await c.send('drink');
+
+    expect(requests[2].params).toEqual({ cmd: '', 'client-type': 'browser', 'freshness-key': 'k9', 'current-scene': 'cellar' });
+    expect(c.getState().currentScene).toBe('cellar');
+    expect(notices).toEqual(['Your action was dismissed — the client was out of sync. The current menu has been restored.']);
   });
 
   it('keeps command parameters when retrying with a corrected freshness key', async () => {
